@@ -1,5 +1,6 @@
 import bcrypt from "bcrypt";
 import { pool } from "./db.js";
+import { logAction } from "./log.js";
 
 export async function login(req, res) {
   const { username, password } = req.body || {};
@@ -33,10 +34,37 @@ export async function login(req, res) {
     }
   );
 
-  return res.json({ ok: true, user: { id: user.id, username: user.username, role: user.role } });
+  // AUDIT LOG: login
+  await logAction({
+    userId: user.id,
+    action: "login"
+  });
+
+  return res.json({
+    ok: true,
+    user: {
+      id: user.id,
+      username: user.username,
+      role: user.role
+    }
+  });
 }
 
-export function logout(req, res) {
+export async function logout(req, res) {
+  const raw = req.cookies?.session;
+
+  if (raw) {
+    try {
+      const s = JSON.parse(raw);
+
+      // AUDIT LOG: logout
+      await logAction({
+        userId: s.userId,
+        action: "logout"
+      });
+    } catch {}
+  }
+
   res.clearCookie("session");
   res.json({ ok: true });
 }

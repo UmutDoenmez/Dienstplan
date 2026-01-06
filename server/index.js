@@ -9,6 +9,8 @@ import { login, logout, me } from "./auth.js";
 import { requireAuth, requireRole } from "./middleware.js";
 import { createUser, listUsers, updateUser } from "./admin.js";
 import { listSlots, joinSlot, leaveSlot } from "./slots.js";
+import { listLogs } from "./logs.js";
+
 
 
 const app = express();
@@ -62,6 +64,9 @@ app.patch("/admin/users/:id", requireAuth, requireRole(["admin", "leader"]), upd
 app.get("/slots", requireAuth, listSlots);
 app.post("/slots/:id/join", requireAuth, joinSlot);
 app.post("/slots/:id/leave", requireAuth, leaveSlot);
+
+/* logs */
+app.get("/logs", requireAuth, listLogs);
 
 
 const port = Number(process.env.PORT || 3001);

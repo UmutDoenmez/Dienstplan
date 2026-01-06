@@ -6,9 +6,12 @@ export default function App() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [slots, setSlots] = useState([]);
+  const [logs, setLogs] = useState([]);
 
   useEffect(() => {
-    apiFetch("/auth/me").then((r) => r.user && setUser(r.user));
+    apiFetch("/auth/me").then((r) => {
+      if (r.user) setUser(r.user);
+    });
   }, []);
 
   async function login() {
@@ -26,22 +29,20 @@ export default function App() {
     await apiFetch("/auth/logout", { method: "POST" });
     setUser(null);
     setSlots([]);
+    setLogs([]);
   }
 
   async function refresh() {
-    const r = await apiFetch("/slots");
-    setSlots(r.slots || []);
+    const s = await apiFetch("/slots");
+    setSlots(s.slots || []);
+
+    const l = await apiFetch("/logs?limit=20");
+    setLogs(l.logs || []);
   }
 
   useEffect(() => {
     if (user) refresh();
   }, [user]);
-
-  const slotById = useMemo(() => {
-    const m = new Map();
-    for (const s of slots) m.set(Number(s.id), s);
-    return m;
-  }, [slots]);
 
   async function join(slotId) {
     await apiFetch(`/slots/${slotId}/join`, { method: "POST" });
@@ -77,75 +78,181 @@ export default function App() {
 
   return (
     <div style={{ padding: 24 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      {/* Header */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
         <h2>Dienstplan</h2>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
           <div>Role: {user.role}</div>
           <button onClick={logout}>Logout</button>
         </div>
       </div>
 
+      {/* Main layout */}
       <div
         style={{
           marginTop: 16,
           display: "grid",
-          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-          gap: 12,
+          gridTemplateColumns: "2fr 1fr",
+          gap: 16,
         }}
       >
-        {slots.map((s) => {
-          const members = Array.isArray(s.members) ? s.members : [];
-          const meInSlot = members.some((m) => Number(m.user_id) === Number(user.userId));
+        {/* Slots */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gap: 12,
+          }}
+        >
+          {slots.map((s) => {
+            const members = (Array.isArray(s.members) ? s.members : []).filter(
+              (m) => m && m.user_id !== null
+            );
+            const meInSlot = members.some(
+              (m) => Number(m.user_id) === Number(user.userId)
+            );
 
-          return (
-            <div
-              key={s.id}
-              style={{
-                border: "1px solid #333",
-                borderRadius: 12,
-                padding: 12,
-                background: "#111827",
-                color: "white",
-                minHeight: 120,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ fontWeight: 700 }}>{s.name}</div>
-                <div style={{ opacity: 0.8 }}>
-                  {members.length}/{s.capacity}
+            return (
+              <div
+                key={s.id}
+                style={{
+                  border: "1px solid #333",
+                  borderRadius: 12,
+                  padding: 12,
+                  background: "#111827",
+                  color: "white",
+                  minHeight: 120,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontWeight: 700 }}>{s.name}</div>
+                  <div style={{ opacity: 0.8 }}>
+                    {members.length}/{s.capacity}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 10,
+                    display: "flex",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  {members.length === 0 ? (
+                    <span style={{ opacity: 0.6 }}>Leer</span>
+                  ) : (
+                    members.map((m) => (
+                      <span
+                        key={m.user_id}
+                        style={{
+                          padding: "4px 8px",
+                          borderRadius: 999,
+                          background: "#374151",
+                          fontSize: 12,
+                        }}
+                      >
+                        {m.username}
+                      </span>
+                    ))
+                  )}
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  {!meInSlot ? (
+                    <button onClick={() => join(s.id)}>
+                      + Dienst betreten
+                    </button>
+                  ) : (
+                    <button onClick={() => leave(s.id)}>
+                      Dienst verlassen
+                    </button>
+                  )}
                 </div>
               </div>
+            );
+          })}
+        </div>
 
-              <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {members.length === 0 ? (
-                  <span style={{ opacity: 0.6 }}>Leer</span>
-                ) : (
-                  members.map((m) => (
-                    <span
-                      key={m.user_id}
-                      style={{
-                        padding: "4px 8px",
-                        borderRadius: 999,
-                        background: "#374151",
-                        fontSize: 12,
-                      }}
-                    >
-                      {m.username}
-                    </span>
-                  ))
-                )}
-              </div>
+        {/* Log */}
+  <div
+    style={{
+      border: "1px solid #333",
+      borderRadius: 12,
+      background: "#0b1220",
+      color: "white",
+      maxHeight: "70vh",
+      display: "flex",
+      flexDirection: "column",
+      overflow: "hidden",
+    }}
+  >
+    {/* Sticky Header */}
+    <div
+      style={{
+        fontWeight: 700,
+        padding: 12,
+        position: "sticky",
+        top: 0,
+        zIndex: 10,
+        background: "#0b1220",
+        borderBottom: "1px solid #223",
+      }}
+    >
+      Aktivitäts Log
+    </div>
 
-              <div style={{ marginTop: 12 }}>
-                {!meInSlot ? (
-                  <button onClick={() => join(s.id)}>+ Dienst betreten</button>
-                ) : (
-                  <button onClick={() => leave(s.id)}>Dienst verlassen</button>
-                )}
-              </div>
+    {/* ⬇️ DAS ist der Wrapper ⬇️ */}
+    <div
+      style={{
+        padding: 12,
+        overflowY: "auto",
+        display: "grid",
+        gap: 8,
+      }}
+    >
+      {logs.length === 0 ? (
+        <div style={{ opacity: 0.7 }}>Keine Einträge</div>
+      ) : (
+        logs.map((x) => (
+          <div
+            key={x.id}
+            style={{
+              border: "1px solid #223",
+              borderRadius: 10,
+              padding: 8,
+              background: "#0f172a",
+              fontSize: 12,
+            }}
+          >
+            <div style={{ opacity: 0.85 }}>
+              {x.actor_username || "System"}: {x.action}
             </div>
-          );
-        })}
+            <div style={{ opacity: 0.65 }}>
+              {x.slot_name ? `Slot: ${x.slot_name} ` : ""}
+              {x.target_username ? `Ziel: ${x.target_username}` : ""}
+            </div>
+            <div style={{ opacity: 0.55 }}>
+              {new Date(x.created_at).toLocaleString()}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  </div>
+
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import bcrypt from "bcrypt";
 import { pool } from "./db.js";
+import { logAction } from "./log.js";
 
 export async function createUser(req, res) {
   const { username, password, role } = req.body || {};
@@ -28,6 +29,14 @@ export async function createUser(req, res) {
       "INSERT INTO users (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id, username, role, is_active",
       [username, password_hash, role]
     );
+
+    // AUDIT LOG: user created
+    await logAction({
+      userId: req.session.userId,
+      action: "user_create",
+      targetUserId: rows[0].id
+    });
+
     return res.status(201).json({ ok: true, user: rows[0] });
   } catch (e) {
     if (String(e?.message || "").includes("duplicate key")) {
@@ -89,7 +98,13 @@ export async function updateUser(req, res) {
     return res.status(400).json({ error: "no_changes" });
   }
 
+  // Admin darf sich nicht selbst deaktivieren
+  if (Number(req.session.userId) === id && is_active === false) {
+    return res.status(400).json({ error: "cannot_deactivate_self" });
+  }
+
   values.push(id);
+
   const q = `
     UPDATE users
     SET ${updates.join(", ")}
@@ -99,6 +114,33 @@ export async function updateUser(req, res) {
 
   const { rows } = await pool.query(q, values);
   if (!rows[0]) return res.status(404).json({ error: "not_found" });
+
+  // AUDIT LOG: role change
+  if (role !== undefined) {
+    await logAction({
+      userId: req.session.userId,
+      action: "user_role_change",
+      targetUserId: id
+    });
+  }
+
+  // AUDIT LOG: activate or deactivate
+  if (is_active !== undefined) {
+    await logAction({
+      userId: req.session.userId,
+      action: is_active ? "user_activate" : "user_deactivate",
+      targetUserId: id
+    });
+  }
+
+  // AUDIT LOG: password reset
+  if (password !== undefined) {
+    await logAction({
+      userId: req.session.userId,
+      action: "user_password_reset",
+      targetUserId: id
+    });
+  }
 
   res.json({ ok: true, user: rows[0] });
 }
